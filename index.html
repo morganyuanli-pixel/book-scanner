@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Stacks — Book Scanner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root{
+    --ink:#1d2a3a;          /* deep ink navy */
+    --paper:#f7f4ec;        /* aged paper */
+    --card:#fffdf6;         /* card stock */
+    --manila:#e9dfc6;       /* manila folder */
+    --stamp:#b3402e;        /* library stamp red */
+    --rule:#cfc4a8;         /* faint card rule */
+    --ok:#2e6e4e;
+    --display:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif;
+    --ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    --mono:'SF Mono',ui-monospace,'Courier New',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:var(--ui);
+    background:var(--paper);
+    color:var(--ink);
+    -webkit-tap-highlight-color:transparent;
+    padding-bottom:96px;
+  }
+  header{
+    padding:20px 18px 14px;
+    border-bottom:3px double var(--ink);
+    display:flex;align-items:baseline;justify-content:space-between;
+  }
+  header h1{
+    font-family:var(--display);
+    font-weight:600;font-size:26px;letter-spacing:.5px;
+  }
+  header .count{
+    font-family:var(--mono);font-size:13px;color:var(--stamp);
+    border:1.5px solid var(--stamp);border-radius:3px;
+    padding:2px 8px;transform:rotate(-2deg);
+    text-transform:uppercase;letter-spacing:1px;
+  }
+
+  /* ---------- scanner ---------- */
+  #scanner-wrap{margin:16px 14px 6px;display:none}
+  #scanner-wrap.active{display:block}
+  #reader{
+    border:2px solid var(--ink);border-radius:10px;overflow:hidden;
+    background:#000;min-height:240px;
+  }
+  #reader video{border-radius:8px}
+  .scan-hint{
+    text-align:center;font-size:13px;color:#6b6353;margin-top:8px;
+  }
+
+  /* ---------- manual entry ---------- */
+  .manual{margin:14px;display:flex;gap:8px}
+  .manual input{
+    flex:1;font-family:var(--mono);font-size:16px;
+    padding:12px;border:1.5px solid var(--ink);border-radius:8px;
+    background:var(--card);color:var(--ink);
+  }
+  .manual input::placeholder{color:#a39a85;font-family:var(--ui)}
+  .manual button{
+    font-family:var(--ui);font-weight:600;font-size:15px;
+    padding:0 18px;border:1.5px solid var(--ink);border-radius:8px;
+    background:var(--ink);color:var(--paper);
+  }
+
+  /* ---------- status banner ---------- */
+  #status{
+    margin:0 14px;padding:10px 12px;border-radius:8px;
+    font-size:14px;display:none;
+  }
+  #status.show{display:block}
+  #status.ok{background:#e4efe7;color:var(--ok);border:1px solid #bcd8c6}
+  #status.warn{background:#f7e8e4;color:var(--stamp);border:1px solid #e3c2ba}
+  #status.info{background:var(--manila);border:1px solid var(--rule)}
+
+  /* ---------- catalog cards ---------- */
+  #list{margin:14px;display:flex;flex-direction:column;gap:12px}
+  .empty{
+    text-align:center;padding:48px 24px;color:#8a8170;
+    font-family:var(--display);font-style:italic;font-size:17px;
+  }
+  .book-card{
+    background:var(--card);
+    border:1px solid var(--rule);
+    border-radius:6px;
+    padding:14px 14px 10px;
+    box-shadow:0 1px 0 var(--rule), 0 3px 0 -1px var(--manila);
+    background-image:repeating-linear-gradient(
+      to bottom, transparent 0 27px, rgba(179,64,46,.07) 27px 28px);
+  }
+  .book-card .isbn-row{
+    display:flex;justify-content:space-between;align-items:center;
+    margin-bottom:6px;
+  }
+  .book-card .isbn{
+    font-family:var(--mono);font-size:13px;color:var(--stamp);
+    letter-spacing:1px;
+  }
+  .book-card .del{
+    background:none;border:none;color:#a39a85;font-size:18px;
+    padding:2px 6px;line-height:1;
+  }
+  .book-card input{
+    width:100%;border:none;background:transparent;color:var(--ink);
+    font-size:16px;padding:3px 0;border-bottom:1px dashed transparent;
+  }
+  .book-card input:focus{outline:none;border-bottom:1px dashed var(--stamp)}
+  .book-card input.title{font-family:var(--display);font-weight:600;font-size:18px}
+  .book-card input.author{font-size:14px;color:#5b5443}
+  .book-card .when{
+    font-family:var(--mono);font-size:11px;color:#a39a85;margin-top:6px;
+  }
+
+  /* ---------- bottom action bar ---------- */
+  .bar{
+    position:fixed;left:0;right:0;bottom:0;
+    background:var(--ink);
+    display:flex;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));
+  }
+  .bar button{
+    flex:1;font-family:var(--ui);font-weight:600;font-size:15px;
+    padding:13px 6px;border-radius:9px;border:none;
+  }
+  #toggleScan{background:var(--stamp);color:#fff}
+  #toggleScan.scanning{background:#fff;color:var(--stamp)}
+  #exportCsv{background:var(--paper);color:var(--ink)}
+  #copyTsv{background:transparent;color:var(--paper);border:1.5px solid var(--paper)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Stacks</h1>
+  <span class="count" id="count">0 books</span>
+</header>
+
+<div id="scanner-wrap"><div id="reader"></div>
+  <p class="scan-hint">Point the camera at the barcode on the back cover</p>
+</div>
+
+<div class="manual">
+  <input id="manualIsbn" inputmode="numeric" placeholder="Or type an ISBN…" enterkeyhint="done">
+  <button id="manualAdd">Add</button>
+</div>
+
+<div id="status"></div>
+
+<div id="list"></div>
+
+<div class="bar">
+  <button id="toggleScan">📷 Scan</button>
+  <button id="exportCsv">Download CSV</button>
+  <button id="copyTsv">Copy</button>
+</div>
+
+<script>
+let books = [];           // {isbn,title,author,addedAt}
+let scanner = null;
+let scanning = false;
+let lastScan = {code:'', t:0};
+
+/* ---------- persistence (works inside Claude artifacts; falls back to memory) ---------- */
+const hasStore = typeof window.storage !== 'undefined';
+async function saveBooks(){
+  if(!hasStore) return;
+  try{ await window.storage.set('books', JSON.stringify(books)); }catch(e){}
+}
+async function loadBooks(){
+  if(!hasStore) return;
+  try{
+    const r = await window.storage.get('books');
+    if(r && r.value) books = JSON.parse(r.value);
+  }catch(e){ /* key doesn't exist yet */ }
+}
+
+/* ---------- helpers ---------- */
+function setStatus(msg, kind){
+  const el = document.getElementById('status');
+  el.textContent = msg; el.className = 'show ' + kind;
+  clearTimeout(el._t);
+  el._t = setTimeout(()=>{ el.className=''; }, 4000);
+}
+function cleanIsbn(raw){
+  const s = (raw||'').replace(/[^0-9Xx]/g,'').toUpperCase();
+  return (s.length===10 || s.length===13) ? s : null;
+}
+function beepAndBuzz(){
+  try{ navigator.vibrate && navigator.vibrate(80); }catch(e){}
+  try{
+    const ctx = new (window.AudioContext||window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+    g.gain.setValueAtTime(.15, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime+.15);
+    o.start(); o.stop(ctx.currentTime+.15);
+  }catch(e){}
+}
+
+/* ---------- book lookup (best effort; offline-safe) ---------- */
+async function lookupBook(isbn){
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), 5000);
+  try{
+    const r = await fetch(
+      'https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&format=json&jscmd=data',
+      {signal:ctrl.signal});
+    const data = await r.json();
+    const b = data['ISBN:'+isbn];
+    if(!b) return null;
+    return {
+      title: b.title || '',
+      author: (b.authors||[]).map(a=>a.name).join(', ')
+    };
+  }catch(e){ return null; }
+  finally{ clearTimeout(timer); }
+}
+
+/* ---------- add a book ---------- */
+async function addBook(rawIsbn){
+  const isbn = cleanIsbn(rawIsbn);
+  if(!isbn){ setStatus('That doesn\u2019t look like an ISBN (need 10 or 13 digits).','warn'); return; }
+  if(books.some(b=>b.isbn===isbn)){
+    setStatus('Already in your list: '+isbn,'warn'); return;
+  }
+  beepAndBuzz();
+  const entry = {isbn, title:'', author:'', addedAt:new Date().toISOString()};
+  books.unshift(entry);
+  render(); saveBooks();
+  setStatus('Added '+isbn+' — looking up details…','info');
+
+  const meta = await lookupBook(isbn);
+  if(meta){
+    entry.title = meta.title; entry.author = meta.author;
+    setStatus('Found: '+(meta.title||isbn),'ok');
+  }else{
+    setStatus('Saved '+isbn+'. Couldn\u2019t fetch details — tap the card to type the title.','info');
+  }
+  render(); saveBooks();
+}
+
+/* ---------- render ---------- */
+function render(){
+  document.getElementById('count').textContent =
+    books.length + (books.length===1?' book':' books');
+  const list = document.getElementById('list');
+  if(!books.length){
+    list.innerHTML = '<div class="empty">Nothing catalogued yet.<br>Scan a barcode to begin.</div>';
+    return;
+  }
+  list.innerHTML = '';
+  books.forEach((b,i)=>{
+    const card = document.createElement('div');
+    card.className = 'book-card';
+    card.innerHTML =
+      '<div class="isbn-row"><span class="isbn">ISBN '+b.isbn+'</span>'+
+      '<button class="del" aria-label="Remove">✕</button></div>'+
+      '<input class="title" placeholder="Title…">'+
+      '<input class="author" placeholder="Author…">'+
+      '<div class="when">'+new Date(b.addedAt).toLocaleString()+'</div>';
+    const [titleEl, authorEl] = card.querySelectorAll('input');
+    titleEl.value = b.title; authorEl.value = b.author;
+    titleEl.addEventListener('change',e=>{ b.title=e.target.value; saveBooks(); });
+    authorEl.addEventListener('change',e=>{ b.author=e.target.value; saveBooks(); });
+    card.querySelector('.del').addEventListener('click',()=>{
+      books.splice(i,1); render(); saveBooks();
+    });
+    list.appendChild(card);
+  });
+}
+
+/* ---------- scanner ---------- */
+async function startScan(){
+  const wrap = document.getElementById('scanner-wrap');
+  wrap.classList.add('active');
+  scanner = new Html5Qrcode('reader');
+  const config = {
+    fps:10,
+    qrbox:{width:280, height:140},
+    formatsToSupport:[
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A
+    ]
+  };
+  try{
+    await scanner.start({facingMode:'environment'}, config, code=>{
+      const now = Date.now();
+      if(code===lastScan.code && now-lastScan.t<3000) return; // debounce
+      lastScan = {code, t:now};
+      addBook(code);
+    });
+    scanning = true;
+    const btn = document.getElementById('toggleScan');
+    btn.textContent = '■ Stop'; btn.classList.add('scanning');
+  }catch(err){
+    wrap.classList.remove('active');
+    setStatus('Camera unavailable here — you can still type ISBNs above. ('+err+')','warn');
+  }
+}
+async function stopScan(){
+  try{ await scanner.stop(); scanner.clear(); }catch(e){}
+  scanning = false;
+  document.getElementById('scanner-wrap').classList.remove('active');
+  const btn = document.getElementById('toggleScan');
+  btn.textContent = '📷 Scan'; btn.classList.remove('scanning');
+}
+document.getElementById('toggleScan').addEventListener('click',()=>{
+  scanning ? stopScan() : startScan();
+});
+
+/* ---------- manual entry ---------- */
+document.getElementById('manualAdd').addEventListener('click',()=>{
+  const inp = document.getElementById('manualIsbn');
+  if(inp.value.trim()){ addBook(inp.value); inp.value=''; }
+});
+document.getElementById('manualIsbn').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){ e.preventDefault(); document.getElementById('manualAdd').click(); }
+});
+
+/* ---------- export ---------- */
+function csvEscape(v){ return '"'+String(v??'').replace(/"/g,'""')+'"'; }
+function buildRows(sep, escape){
+  const head = ['ISBN','Title','Author','Date added'];
+  const lines = [head.join(sep)];
+  books.forEach(b=>{
+    const row = [b.isbn, b.title, b.author, new Date(b.addedAt).toLocaleString()];
+    lines.push((escape?row.map(csvEscape):row.map(v=>String(v??'').replace(/\t/g,' '))).join(sep));
+  });
+  return lines.join('\n');
+}
+document.getElementById('exportCsv').addEventListener('click',()=>{
+  if(!books.length){ setStatus('Nothing to export yet.','warn'); return; }
+  const blob = new Blob(['\uFEFF'+buildRows(',',true)], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'books-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setStatus('CSV downloaded — opens straight into Excel or Google Sheets.','ok');
+});
+document.getElementById('copyTsv').addEventListener('click', async ()=>{
+  if(!books.length){ setStatus('Nothing to copy yet.','warn'); return; }
+  try{
+    await navigator.clipboard.writeText(buildRows('\t',false));
+    setStatus('Copied! Paste directly into a spreadsheet.','ok');
+  }catch(e){ setStatus('Couldn\u2019t access the clipboard on this browser.','warn'); }
+});
+
+/* ---------- boot ---------- */
+(async ()=>{ await loadBooks(); render(); })();
+</script>
+</body>
+</html>
